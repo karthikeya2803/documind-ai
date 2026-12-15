@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DocuMind AI — Multi-Source Knowledge Assistant</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { display: flex; height: 100vh; background: #0f172a; color: #f8fafc; }
+
+    /* Sidebar */
+    .sidebar { width: 330px; background: #1e293b; padding: 20px; display: flex; flex-direction: column; border-right: 1px solid #334155; overflow-y: auto; }
+    .brand { font-size: 1.3rem; font-weight: 700; color: #38bdf8; margin-bottom: 4px; }
+    .subtitle { font-size: 0.82rem; color: #94a3b8; margin-bottom: 18px; }
+
+    .section-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: #94a3b8; margin: 14px 0 8px; }
+    .upload-box { display: block; border: 2px dashed #475569; border-radius: 10px; padding: 14px; text-align: center; cursor: pointer; transition: 0.2s; margin-bottom: 10px; font-size: 0.9rem; }
+    .upload-box:hover { border-color: #38bdf8; background: #0f172a; }
+
+    .url-row { display: flex; gap: 6px; margin-bottom: 8px; }
+    .url-input { flex: 1; padding: 9px 10px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: white; font-size: 0.85rem; outline: none; }
+    .url-input:focus { border-color: #38bdf8; }
+
+    .btn { background: #0284c7; color: white; border: none; padding: 9px 12px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.85rem; }
+    .btn:hover { background: #0369a1; }
+    .btn:disabled { background: #475569; cursor: not-allowed; }
+    .btn-full { width: 100%; }
+
+    #status { font-size: 0.8rem; color: #34d399; margin-top: 10px; min-height: 18px; }
+
+    .source-list { margin-top: 14px; flex: 1; }
+    .source-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: #0f172a; padding: 8px 10px; border-radius: 6px; font-size: 0.82rem; margin-bottom: 6px; border: 1px solid #334155; }
+    .source-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .del-btn { background: transparent; border: none; color: #f87171; cursor: pointer; font-weight: bold; font-size: 0.95rem; padding: 2px 6px; border-radius: 4px; }
+    .del-btn:hover { background: #450a0a; }
+
+    /* Chat Area */
+    .chat-container { flex: 1; display: flex; flex-direction: column; }
+    .chat-header { padding: 18px 28px; background: #1e293b; border-bottom: 1px solid #334155; font-weight: 600; }
+    .messages { flex: 1; padding: 28px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+    .msg { max-width: 75%; padding: 14px 18px; border-radius: 12px; line-height: 1.5; font-size: 0.95rem; white-space: pre-wrap; }
+    .user-msg { align-self: flex-end; background: #0284c7; color: white; border-bottom-right-radius: 2px; }
+    .bot-msg { align-self: flex-start; background: #1e293b; border: 1px solid #334155; border-bottom-left-radius: 2px; }
+    .input-area { padding: 20px 28px; background: #1e293b; border-top: 1px solid #334155; display: flex; gap: 12px; }
+    .chat-input { flex: 1; padding: 12px 16px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: white; font-size: 0.95rem; outline: none; }
+    .chat-input:focus { border-color: #38bdf8; }
+    .send-btn { padding: 0 24px; }
+  </style>
+</head>
+<body>
+
+  <div class="sidebar">
+    <div class="brand">DocuMind AI</div>
+    <div class="subtitle">PDFs + Web Links Knowledge Base</div>
+
+    <div class="section-label">1. Upload PDFs</div>
+    <label class="upload-box" for="pdfInput">
+      <div>📄 Click to choose PDFs</div>
+      <div id="selectedCount" style="font-size: 0.78rem; color: #94a3b8; margin-top: 4px;">No files chosen</div>
+      <input type="file" id="pdfInput" accept=".pdf" multiple style="display: none;" />
+    </label>
+    <button class="btn btn-full" id="uploadBtn" onclick="uploadFiles()">Upload & Index PDFs</button>
+
+    <div class="section-label">2. Add Web Link</div>
+    <div class="url-row">
+      <input type="url" id="urlInput" class="url-input" placeholder="https://example.com/article" />
+      <button class="btn" id="urlBtn" onclick="addUrl()">Add</button>
+    </div>
+
+    <div id="status"></div>
+
+    <div class="source-list">
+      <div class="section-label">Active Knowledge Base</div>
+      <div id="sourcesContainer"></div>
+    </div>
+  </div>
+
+  <div class="chat-container">
+    <div class="chat-header">Ask anything across your PDFs & saved links</div>
+    <div class="messages" id="messages">
+      <div class="msg bot-msg">Hello! Upload PDFs or add web links on the left, then ask me anything. You can also click ✕ next to any source to remove it anytime.</div>
+    </div>
+    <div class="input-area">
+      <input type="text" id="chatInput" class="chat-input" placeholder="Type your question here..." onkeydown="if(event.key==='Enter') sendMessage()" />
+      <button class="btn send-btn" onclick="sendMessage()">Send</button>
+    </div>
+  </div>
+
+  <script>
+    const sessionId = "session_" + Math.random().toString(36).substring(2, 10);
+
+    document.getElementById("pdfInput").addEventListener("change", (e) => {
+      const count = e.target.files.length;
+      document.getElementById("selectedCount").innerText = count ? `${count} PDF(s) selected` : "No files chosen";
+    });
+
+    function setStatus(msg, isError = false) {
+      const el = document.getElementById("status");
+      el.style.color = isError ? "#f87171" : "#34d399";
+      el.innerText = msg;
+    }
+
+    async function loadSources() {
+      const res = await fetch("/sources");
+      const data = await res.json();
+      const container = document.getElementById("sourcesContainer");
+
+      let html = "";
+      for (const pdf of data.pdfs) {
+        html += `
+          <div class="source-item">
+            <span class="source-name" title="${pdf}">📕 ${pdf}</span>
+            <button class="del-btn" title="Delete PDF" onclick="deletePdf('${encodeURIComponent(pdf)}')">✕</button>
+          </div>`;
+      }
+      for (const url of data.urls) {
+        html += `
+          <div class="source-item">
+            <span class="source-name" title="${url}">🌐 ${url}</span>
+            <button class="del-btn" title="Remove URL" onclick="deleteUrl('${encodeURIComponent(url)}')">✕</button>
+          </div>`;
+      }
+
+      container.innerHTML = html || `<div style="font-size:0.82rem; color:#64748b;">No PDFs or links indexed yet.</div>`;
+    }
+
+    async function uploadFiles() {
+      const input = document.getElementById("pdfInput");
+      if (!input.files.length) return alert("Select at least one PDF first.");
+
+      const btn = document.getElementById("uploadBtn");
+      btn.disabled = true;
+      setStatus("Indexing PDFs...");
+
+      const formData = new FormData();
+      for (const file of input.files) formData.append("files", file);
+
+      const res = await fetch("/upload", { method: "POST", body: formData });
+      const data = await res.json();
+      setStatus(res.ok ? `✅ ${data.message}` : `❌ ${data.detail}`, !res.ok);
+
+      btn.disabled = false;
+      input.value = "";
+      document.getElementById("selectedCount").innerText = "No files chosen";
+      loadSources();
+    }
+
+    async function addUrl() {
+      const input = document.getElementById("urlInput");
+      const url = input.value.trim();
+      if (!url) return alert("Enter a valid URL starting with https://");
+
+      const btn = document.getElementById("urlBtn");
+      btn.disabled = true;
+      setStatus("Scraping & indexing URL...");
+
+      const res = await fetch("/urls", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url })
+      });
+      const data = await res.json();
+      setStatus(res.ok ? `✅ ${data.message}` : `❌ ${data.detail}`, !res.ok);
+
+      btn.disabled = false;
+      if (res.ok) input.value = "";
+      loadSources();
+    }
+
+    async function deletePdf(encodedName) {
+      const filename = decodeURIComponent(encodedName);
+      if (!confirm(`Delete '${filename}' from your knowledge base?`)) return;
+
+      setStatus(`Deleting ${filename}...`);
+      const res = await fetch(`/pdfs/${encodedName}`, { method: "DELETE" });
+      const data = await res.json();
+      setStatus(res.ok ? `🗑️ ${data.message}` : `❌ ${data.detail}`, !res.ok);
+      loadSources();
+    }
+
+    async function deleteUrl(encodedUrl) {
+      const url = decodeURIComponent(encodedUrl);
+      if (!confirm(`Remove this link?\n${url}`)) return;
+
+      setStatus("Removing link & updating index...");
+      const res = await fetch("/urls", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url })
+      });
+      const data = await res.json();
+      setStatus(res.ok ? `🗑️ ${data.message}` : `❌ ${data.detail}`, !res.ok);
+      loadSources();
+    }
+
+    function appendMessage(text, className) {
+      const box = document.getElementById("messages");
+      const div = document.createElement("div");
+      div.className = `msg ${className}`;
+      div.innerText = text;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+      return div;
+    }
+
+    async function sendMessage() {
+      const input = document.getElementById("chatInput");
+      const text = input.value.trim();
+      if (!text) return;
+
+      appendMessage(text, "user-msg");
+      input.value = "";
+      const thinkingDiv = appendMessage("Searching sources...", "bot-msg");
+
+      const res = await fetch("/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: text, session_id: sessionId })
+      });
+      const data = await res.json();
+      thinkingDiv.innerText = data.reply;
+    }
+
+    loadSources();
+  </script>
+</body>
+</html>
